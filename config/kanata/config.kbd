@@ -1,13 +1,8 @@
 ;; homerow.kbd
 ;;
-;; Caps Lock <-> Escape is always enabled.
-;;
-;; Home-row mods can be explicitly enabled/disabled:
-;;   F8 -> enable home-row mods
-;;   F9 -> disable home-row mods
-;;
-;; When disabled, a/s/d/f/j/k/l/; are plain keys, so Kanata has no
-;; tap-hold delay for them.
+;; Home-row mods are ON by default.
+;; F8 enables HRMs; F9 disables HRMs.
+;; Caps Lock and Escape are swapped in both layers.
 ;;
 ;; Home-row modifier assignments:
 ;;
@@ -25,96 +20,60 @@
 ;;
 ;; Home-row modifier behavior:
 ;;
-;;   - Pressing an ordinary key on the same hand resolves the pending
-;;     home-row modifier as a tap.
+;;   - Ordinary same-hand key:
+;;       Resolve pending HRM immediately as a tap.
 ;;
-;;   - Pressing another home-row modifier on the same hand keeps both
-;;     keys pending until one is released. This allows modifier stacking.
+;;   - Another same-hand HRM:
+;;       Keep both pending while held, allowing modifier stacking.
+;;       Releasing the second HRM can resolve the first as a tap.
 ;;
-;; Examples:
+;;   - Opposite-hand key:
+;;       Use release-based detection to protect normal typing rolls.
+;;       If the opposite-hand key is released while the HRM is held,
+;;       activate the modifier.
 ;;
-;;   hold d, press j
-;;     -> C-j
+;;   - Timeout:
+;;       After 350ms, activate the modifier.
+;;       This allows holding shortcuts for key repetition.
 ;;
-;;   hold s, hold d, press j
-;;     -> M-C-j
+;;   - F8 / F9:
+;;       Explicitly enable or disable HRMs.
 ;;
-;;   type d, then f normally
-;;     -> df
-;;
-;; Hand assumptions:
-;;
-;;   Left hand:
-;;     ` 1 2 3 4 5
-;;     q w e r t
-;;     a s d f g
-;;     z x c v b
-;;
-;;   Right hand:
-;;     6 7 8 9 0 - =
-;;     y u i o p [ ] \
-;;     h j k l ; '
-;;     n m , . /
-;;
-;; Keys such as Space, Tab, Enter and Backspace are deliberately absent
-;; from the early-tap lists, allowing them to remain modifier targets.
+;; Requires Kanata 1.12.0 or later.
 
 (defcfg
   process-unmapped-keys yes
   concurrent-tap-hold yes
 )
 
-(defvar
-  tap-time 150
-  hold-time 220
+;; Physical hand assignments.
 
-  ;; Non-HRM keys normally typed with the left hand.
-  ;;
-  ;; Pressing one of these while a left-hand HRM is pending resolves
-  ;; that HRM immediately as its tap action.
-  left-hand-press
-  (
-    grv
-    1 2 3 4 5
+(defhands
+  (left
+    grv 1 2 3 4 5
 
     q w e r t
-    g
-
+    a s d f g
     z x c v b
   )
 
-  ;; Left-hand home-row modifier keys.
-  ;;
-  ;; These resolve an earlier left-hand HRM as a tap only after being
-  ;; pressed and released. While held, they may stack as modifiers.
-  left-hand-release
-  (
-    a s d f
-  )
-
-  ;; Non-HRM keys normally typed with the right hand.
-  ;;
-  ;; Pressing one of these while a right-hand HRM is pending resolves
-  ;; that HRM immediately as its tap action.
-  right-hand-press
-  (
-    6 7 8 9 0
-    - =
+  (right
+    6 7 8 9 0 - =
 
     y u i o p
     [ ] \
 
-    h
-    '
-
+    h j k l ; '
     n m , . /
   )
+)
 
-  ;; Right-hand home-row modifier keys.
-  right-hand-release
-  (
-    j k l ;
-  )
+(defvar
+  ;; Maximum time before an undecided HRM becomes a modifier.
+  decision-timeout 350
+
+  ;; Quick tap followed by a repress of the same key.
+  tap-repress-timeout 150
 )
 
 (defsrc
@@ -126,19 +85,9 @@
   f8 f9
 )
 
-;; Home-row mods OFF.
-;; Caps/Escape swap remains active.
-(deflayer base
-  esc caps
-
-  a s d f
-  j k l ;
-
-  @hrm-on @hrm-off
-)
-
 ;; Home-row mods ON.
-;; Caps/Escape swap remains active.
+;; This is the default layer.
+
 (deflayer hrm
   esc caps
 
@@ -148,92 +97,165 @@
   @hrm-on @hrm-off
 )
 
+;; Home-row mods OFF.
+;; Caps/Escape swap remains active.
+
+(deflayer base
+  esc caps
+
+  a s d f
+  j k l ;
+
+  @hrm-on @hrm-off
+)
+
 (defalias
   ;; Explicit enable/disable keys.
+
   hrm-on  (layer-switch hrm)
   hrm-off (layer-switch base)
 
-  ;; Left-hand home-row modifiers.
+  ;; ----------------------------------------
+  ;; Left-hand home-row modifiers
+  ;; ----------------------------------------
 
   a
-  (tap-hold-release-tap-keys-release
-    $tap-time
-    $hold-time
+  (tap-hold-opposite-hand-release
+    $decision-timeout
     a
     lmet
-    $left-hand-press
-    $left-hand-release
+
+    (timeout hold)
+    (same-hand tap)
+
+    (neutral-keys a s d f)
+    (neutral tap)
+
+    (unknown-hand hold)
+
+    (tap-repress-timeout $tap-repress-timeout)
   )
 
   s
-  (tap-hold-release-tap-keys-release
-    $tap-time
-    $hold-time
+  (tap-hold-opposite-hand-release
+    $decision-timeout
     s
     lalt
-    $left-hand-press
-    $left-hand-release
+
+    (timeout hold)
+    (same-hand tap)
+
+    (neutral-keys a s d f)
+    (neutral tap)
+
+    (unknown-hand hold)
+
+    (tap-repress-timeout $tap-repress-timeout)
   )
 
   d
-  (tap-hold-release-tap-keys-release
-    $tap-time
-    $hold-time
+  (tap-hold-opposite-hand-release
+    $decision-timeout
     d
     lctl
-    $left-hand-press
-    $left-hand-release
+
+    (timeout hold)
+    (same-hand tap)
+
+    (neutral-keys a s d f)
+    (neutral tap)
+
+    (unknown-hand hold)
+
+    (tap-repress-timeout $tap-repress-timeout)
   )
 
   f
-  (tap-hold-release-tap-keys-release
-    $tap-time
-    $hold-time
+  (tap-hold-opposite-hand-release
+    $decision-timeout
     f
     lsft
-    $left-hand-press
-    $left-hand-release
+
+    (timeout hold)
+    (same-hand tap)
+
+    (neutral-keys a s d f)
+    (neutral tap)
+
+    (unknown-hand hold)
+
+    (tap-repress-timeout $tap-repress-timeout)
   )
 
-  ;; Right-hand home-row modifiers.
+  ;; ----------------------------------------
+  ;; Right-hand home-row modifiers
+  ;; ----------------------------------------
 
   j
-  (tap-hold-release-tap-keys-release
-    $tap-time
-    $hold-time
+  (tap-hold-opposite-hand-release
+    $decision-timeout
     j
     rsft
-    $right-hand-press
-    $right-hand-release
+
+    (timeout hold)
+    (same-hand tap)
+
+    (neutral-keys j k l ;)
+    (neutral tap)
+
+    (unknown-hand hold)
+
+    (tap-repress-timeout $tap-repress-timeout)
   )
 
   k
-  (tap-hold-release-tap-keys-release
-    $tap-time
-    $hold-time
+  (tap-hold-opposite-hand-release
+    $decision-timeout
     k
     rctl
-    $right-hand-press
-    $right-hand-release
+
+    (timeout hold)
+    (same-hand tap)
+
+    (neutral-keys j k l ;)
+    (neutral tap)
+
+    (unknown-hand hold)
+
+    (tap-repress-timeout $tap-repress-timeout)
   )
 
   l
-  (tap-hold-release-tap-keys-release
-    $tap-time
-    $hold-time
+  (tap-hold-opposite-hand-release
+    $decision-timeout
     l
     ralt
-    $right-hand-press
-    $right-hand-release
+
+    (timeout hold)
+    (same-hand tap)
+
+    (neutral-keys j k l ;)
+    (neutral tap)
+
+    (unknown-hand hold)
+
+    (tap-repress-timeout $tap-repress-timeout)
   )
 
   semi
-  (tap-hold-release-tap-keys-release
-    $tap-time
-    $hold-time
+  (tap-hold-opposite-hand-release
+    $decision-timeout
     ;
     rmet
-    $right-hand-press
-    $right-hand-release
+
+    (timeout hold)
+    (same-hand tap)
+
+    (neutral-keys j k l ;)
+    (neutral tap)
+
+    (unknown-hand hold)
+
+    (tap-repress-timeout $tap-repress-timeout)
   )
 )

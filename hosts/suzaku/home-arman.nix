@@ -23,11 +23,14 @@
   };
 
   home.packages = with pkgs; [
-    git
     ripgrep
     fd
     curl
     aria2
+    python314Packages.oathtool
+    throne
+    vlc
+    telegram-desktop
   ];
 
   programs.firefox.enable = true;

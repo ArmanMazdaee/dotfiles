@@ -2,7 +2,14 @@
 
 {
   imports = [
+    ../../modules/home/emacs.nix
     ../../modules/home/git.nix
+    ../../modules/home/languages/data-formats.nix
+    ../../modules/home/languages/dockerfile.nix
+    ../../modules/home/languages/go.nix
+    ../../modules/home/languages/protobuf.nix
+    ../../modules/home/languages/python.nix
+    ../../modules/home/languages/web.nix
     ../../modules/home/niri.nix
     ../../modules/home/noctalia.nix
   ];
@@ -17,7 +24,7 @@
   home.packages = with pkgs; [
     git
     ripgrep
-    emacs
+    fd
     curl
     aria2
   ];

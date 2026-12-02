@@ -1,0 +1,1456 @@
+#+TITLE: Emacs Configuration
+#+AUTHOR: Arman Mazdaee
+#+PROPERTY: header-args:emacs-lisp :tangle init.el :results silent
+
+* Header & Lexical Binding
+The very first thing in the tangled file. Sets lexical binding and adds a
+short comment header. Keep this minimal; only what must run before anything
+else.
+
+#+begin_src emacs-lisp
+;;; init.el --- Personal Emacs configuration -*- lexical-binding: t; -*-
+;;; Commentary:
+;; Tangled from config.org. Do not edit init.el directly.
+;;; Code:
+#+end_src
+
+* Early Setup
+Things that need to happen before package/use-package is configured:
+setting ~user-emacs-directory~ related paths and any other very-early
+variables. No package loading here.
+
+#+begin_src emacs-lisp
+(defconst my/nix-managed-init-directory-p
+  (file-in-directory-p user-emacs-directory "/nix/store/")
+  "Non-nil when this init file was loaded from the Nix wrapper.")
+(when my/nix-managed-init-directory-p
+  (setq user-emacs-directory (expand-file-name "~/.emacs.d/")))
+
+(setq package-user-dir (expand-file-name "elpa" user-emacs-directory)
+      custom-file (expand-file-name "custom.el" user-emacs-directory))
+#+end_src
+
+* Package Management
+Configure ~package.el~ for portable installs. Then bootstrap ~use-package~
+(built-in on 30.x, so just ~require~ it) and set sane defaults like
+~use-package-always-defer~. This section is *only* about getting
+~use-package~ ready — actual package declarations live with the feature they
+configure.
+
+** package.el
+#+begin_src emacs-lisp
+(require 'package)
+
+(setq package-enable-at-startup nil
+      package-archives '(("gnu" . "https://elpa.gnu.org/packages/")
+                         ("nongnu" . "https://elpa.nongnu.org/nongnu/")
+                         ("melpa" . "https://melpa.org/packages/"))
+      package-archive-priorities '(("gnu" . 20)
+                                   ("nongnu" . 10)
+                                   ("melpa" . 0)))
+#+end_src
+
+** use-package
+#+begin_src emacs-lisp
+(setq use-package-always-defer t
+      use-package-always-ensure nil)
+(eval-and-compile
+  (require 'use-package))
+#+end_src
+
+* Core Defaults
+Built-in behavior tweaks that don't belong to any specific package:
+disabling bell, ~y-or-n-p~, backup/auto-save locations, UTF-8, sane scrolling,
+~recentf~, ~savehist~, ~save-place~, ~auto-revert~, etc.
+
+#+begin_src emacs-lisp
+(use-package emacs
+  :init
+  (setq-default indent-tabs-mode nil
+                tab-width 2
+                fill-column 88)
+  (setq confirm-kill-emacs #'yes-or-no-p)
+  (fset 'yes-or-no-p 'y-or-n-p)
+  :hook
+  (after-init . electric-pair-mode)
+  (after-init . delete-selection-mode))
+#+end_src
+
+** Autosave files
+#+begin_src emacs-lisp
+(use-package emacs
+  :init
+  (defvar my/auto-save-dir
+    (expand-file-name "auto-save/" user-emacs-directory))
+  (make-directory my/auto-save-dir t)
+  (setq auto-save-file-name-transforms
+        `((".*" ,my/auto-save-dir t))))
+#+end_src
+
+** Backup files
+#+begin_src emacs-lisp
+(use-package emacs
+  :init
+  (defvar my/backup-dir
+    (expand-file-name "backup/" user-emacs-directory))
+  (make-directory my/backup-dir t)
+  (setq backup-directory-alist
+        `(("." . ,my/backup-dir))
+        backup-by-copying t
+        version-control t
+        delete-old-versions t
+        kept-new-versions 6
+        kept-old-versions 2))
+#+end_src
+
+** autorevert
+#+begin_src emacs-lisp
+(use-package autorevert
+  :hook
+  (after-init . global-auto-revert-mode))
+#+end_src
+
+** vc autorevert
+#+begin_src emacs-lisp
+(use-package vc-hook
+  :hook
+  (after-init . vc-auto-revert-mode))
+#+end_src
+
+** savehist
+#+begin_src emacs-lisp
+(use-package savehist
+  :custom
+  (history-length 1000)
+  (savehist-additional-variables
+   '(kill-ring
+     search-ring
+     regexp-search-ring
+     command-history
+     set-variable-value-history
+     custom-variable-history
+     query-replace-history
+     read-expression-history
+     minibuffer-history
+     file-name-history))
+  :hook
+  (after-init . savehist-mode))
+#+end_src
+
+** saveplace
+#+begin_src emacs-lisp
+(use-package saveplace
+  :hook
+  (after-init . save-place-mode))
+#+end_src
+
+** recentf
+#+begin_src emacs-lisp
+(use-package recentf
+  :custom
+  (recentf-max-saved-items 200)
+  :hook
+  (after-init . recentf-mode))
+#+end_src
+
+* UI
+Frame and visual setup: removing toolbars/menus, fonts, ~modus-themes~,
+~display-line-numbers~, ~which-key~.
+
+** Design
+Shared spacing values for the Emacs UI.
+
+#+begin_src emacs-lisp
+(defvar my/ui-frame-padding 16
+  "Padding between the frame edge and its windows, in pixels.")
+
+(defvar my/ui-window-divider-width 12
+  "Width of the vertical window dividers, in pixels.")
+
+(defvar my/ui-window-divider-height 8
+  "Height of the horizontal window dividers, in pixels.")
+
+(defvar my/ui-bar-padding-x 2
+  "Horizontal padding of header and mode lines, in characters.")
+
+(defvar my/ui-bar-padding-y 5
+  "Vertical padding of header and mode lines, in pixels.")
+
+(defvar my/ui-bar-separator " · "
+  "Separator between independent status bar components.")
+
+(defvar my/ui-path-separator "/"
+  "Separator between directory and filename.")
+
+(defvar my/ui-breadcrumb-separator " › "
+  "Separator between the file path and current location.")
+#+end_src
+
+** Frame
+#+begin_src emacs-lisp
+(use-package emacs
+  :init
+  (setq frame-resize-pixelwise t)
+  (tool-bar-mode -1)
+  (scroll-bar-mode -1)
+  (menu-bar-mode -1)
+  (add-to-list 'default-frame-alist
+               '(fullscreen . maximized))
+  (add-to-list 'default-frame-alist
+               '(cursor-type . bar))
+  (add-to-list 'default-frame-alist
+               `(internal-border-width . ,my/ui-frame-padding))
+  :config
+  (pixel-scroll-precision-mode))
+#+end_src
+
+** Window Dividers
+#+begin_src emacs-lisp
+(use-package frame
+  :init
+  (setq window-divider-default-right-width
+        my/ui-window-divider-width
+        window-divider-default-bottom-width
+        my/ui-window-divider-height)
+  :custom
+  (window-divider-default-places t)
+  :hook
+  (after-init . window-divider-mode))
+#+end_src
+
+** Fonts
+#+begin_src emacs-lisp
+(use-package emacs
+  :init
+  (set-face-attribute 'default nil
+                      :family "Inconsolata"
+                      ;; :weight 'light
+                      :height 150))
+#+end_src
+
+** Theme
+Ember Warm in dark and light, built on Modus.  Literal colors live only in
+the palettes; shared semantic mappings assign their roles.  The dark palette
+keeps the original peach, rose, and green colors with brighter active bars.
+The light palette uses warm cream surfaces and deeper versions of the accents.
+
+#+begin_src emacs-lisp
+(use-package modus-themes
+  :ensure t
+  :demand t
+  :custom
+  (modus-themes-italic-constructs t)
+  (modus-themes-bold-constructs nil)
+  (modus-themes-variable-pitch-ui nil))
+#+end_src
+
+*** Palettes
+#+begin_src emacs-lisp
+(defvar my/dark-palette
+  '((surface "#252427")
+    (surface-dim "#2d2b30")
+    (text "#e9e2df")
+    (text-dim "#bdb1b5")
+    (text-alt "#c3b2b9")
+    (surface-active "#39353b")
+    (edge "#504951")
+    (edge-active "#766b7b")
+    (red "#f1929b")
+    (red-warmer "#f1ab92")
+    (red-cooler "#f3a1c3")
+    (green "#a5e19b")
+    (green-warmer "#c8dc97")
+    (green-cooler "#8fdfbd")
+    (yellow "#f0c789")
+    (yellow-warmer "#efb184")
+    (blue "#e4b3aa")
+    (blue-warmer "#dcaabf")
+    (blue-cooler "#beaee3")
+    (magenta "#dba5f0")
+    (magenta-warmer "#f2a7d7")
+    (magenta-cooler "#c5b2f7")
+    (cyan "#85dcd1")
+    (cyan-warmer "#a6e0c5")
+    (cyan-cooler "#a6ccc5")
+    (surface-highlight "#302e34")
+    (surface-selection "#5c4854")
+    (text-selection "#fff9f5")
+    (surface-completion "#594750")
+    (surface-hover "#51414c")
+    (surface-paren "#745d6e")
+    (surface-bar-active "#624553")
+    (surface-tabs "#2c282e")
+    (surface-tab-inactive "#3a3038")
+    (surface-tab-active "#6a4d5b")
+    (text-bar-active "#f1e7e4")
+    (edge-bar-active "#61535f")
+    (surface-bar-inactive "#2b292e")
+    (text-bar-inactive "#ada4a9")
+    (edge-bar-inactive "#433b43")
+    (surface-added "#304738")
+    (surface-added-faint "#2c3930")
+    (surface-removed "#51333e")
+    (surface-removed-faint "#3d2d35")
+    (surface-changed "#524334")
+    (surface-changed-faint "#3b352e")
+    (peach "#eac2aa")
+    (text-comment "#aea5ab")
+    (text-docstring "#b9dcae")
+    (surface-error "#633741")
+    (surface-warning "#5e4936")
+    (green-faint "#a8c9a0"))
+  "Ember Warm colors for dark frames.")
+
+(defvar my/light-palette
+  '((surface "#f7f0e9")
+    (surface-dim "#ede4df")
+    (text "#403537")
+    (text-dim "#6e5d63")
+    (text-alt "#7a606b")
+    (surface-active "#e2d4d2")
+    (edge "#c7b5b9")
+    (edge-active "#967f8a")
+    (red "#a43e50")
+    (red-warmer "#a64d32")
+    (red-cooler "#a23f70")
+    (green "#426b38")
+    (green-warmer "#686b2f")
+    (green-cooler "#286c54")
+    (yellow "#886022")
+    (yellow-warmer "#97512c")
+    (blue "#98534a")
+    (blue-warmer "#90516d")
+    (blue-cooler "#6d5897")
+    (magenta "#884a98")
+    (magenta-warmer "#a0447e")
+    (magenta-cooler "#72539e")
+    (cyan "#276d66")
+    (cyan-warmer "#39705a")
+    (cyan-cooler "#416c67")
+    (surface-highlight "#eee5e2")
+    (surface-selection "#dfc5d0")
+    (text-selection "#382b30")
+    (surface-completion "#e6ccd4")
+    (surface-hover "#ead5dc")
+    (surface-paren "#d6b6cb")
+    (surface-bar-active "#f5dce6")
+    (surface-tabs "#e5dad8")
+    (surface-tab-inactive "#eee2e0")
+    (surface-tab-active "#f9e0ea")
+    (text-bar-active "#49343e")
+    (edge-bar-active "#c4a7b5")
+    (surface-bar-inactive "#e9dedb")
+    (text-bar-inactive "#79676e")
+    (edge-bar-inactive "#d4c3c8")
+    (surface-added "#d6e5cf")
+    (surface-added-faint "#e6eddf")
+    (surface-removed "#f1d2d8")
+    (surface-removed-faint "#f3e2e4")
+    (surface-changed "#eeddbf")
+    (surface-changed-faint "#f2e8d8")
+    (peach "#995c43")
+    (text-comment "#7e7077")
+    (text-docstring "#506e43")
+    (surface-error "#eec2cd")
+    (surface-warning "#ecd5b5")
+    (green-faint "#607c51"))
+  "Ember Warm colors for light frames.")
+#+end_src
+
+*** Semantic Mapping
+Both variants use the same roles, including the spelling underline.
+Unspecified roles inherit the corresponding Modus palette.
+
+#+begin_src emacs-lisp
+(defvar my/theme-semantic-mapping
+  '((bg-main surface)
+    (bg-dim surface-dim)
+    (fg-main text)
+    (fg-dim text-dim)
+    (fg-alt text-alt)
+    (bg-active surface-active)
+    (bg-inactive surface-dim)
+    (border edge)
+    (border-active edge-active)
+    (bg-hl-line surface-highlight)
+    (bg-region surface-selection)
+    (fg-region text-selection)
+    (bg-completion surface-completion)
+    (bg-hover surface-hover)
+    (bg-paren-match surface-paren)
+    (bg-mode-line-active surface-bar-active)
+    (fg-mode-line-active text-bar-active)
+    (border-mode-line-active edge-bar-active)
+    (bg-mode-line-inactive surface-bar-inactive)
+    (fg-mode-line-inactive text-bar-inactive)
+    (border-mode-line-inactive edge-bar-inactive)
+    (bg-tab-bar surface-tabs)
+    (bg-tab-current surface-tab-active)
+    (bg-tab-other surface-tab-inactive)
+    (bg-added surface-added)
+    (bg-added-faint surface-added-faint)
+    (bg-removed surface-removed)
+    (bg-removed-faint surface-removed-faint)
+    (bg-changed surface-changed)
+    (bg-changed-faint surface-changed-faint)
+    (bg-diff-context surface-bar-inactive)
+    (cursor peach)
+    (comment text-comment)
+    (docstring text-docstring)
+    (bg-prominent-err surface-error)
+    (bg-prominent-warning surface-warning)
+    (keyword magenta)
+    (fnname blue-warmer)
+    (string green)
+    (type cyan)
+    (constant yellow)
+    (builtin magenta-cooler)
+    (variable fg-main)
+    (warning yellow-warmer)
+    (err red)
+    (info cyan)
+    (underline-jinx green-faint))
+  "Shared semantic color roles for both theme variants.")
+#+end_src
+
+*** Themes and Toggle
+The themes are defined here in memory, so switching uses ~enable-theme~.
+Use ~C-c t t~ or ~M-x my/toggle-theme~ to switch between them.
+
+#+begin_src emacs-lisp
+(modus-themes-theme
+ 'my/dark-theme 'my "Ember Warm dark." 'dark
+ 'modus-themes-vivendi-palette 'my/dark-palette 'my/theme-semantic-mapping)
+
+(modus-themes-theme
+ 'my/light-theme 'my "Ember Warm light." 'light
+ 'modus-themes-operandi-palette 'my/light-palette 'my/theme-semantic-mapping)
+
+;; Keep spelling separate from diagnostic warnings.
+(dolist (theme '(my/dark-theme my/light-theme))
+  (custom-theme-set-faces
+   theme
+   `(jinx-misspelled
+     ((t :underline
+         (:style wave :color
+          ,(modus-themes-get-color-value 'underline-jinx t theme)))))))
+
+(defun my/toggle-theme ()
+  "Switch between the dark and light Ember Warm themes."
+  (interactive)
+  (let ((next (if (memq 'my/dark-theme custom-enabled-themes)
+                  'my/light-theme
+                'my/dark-theme)))
+    (mapc #'disable-theme (copy-sequence custom-enabled-themes))
+    (enable-theme next)))
+
+(enable-theme 'my/dark-theme)
+#+end_src
+
+** Status Bars
+*** Appearance
+#+begin_src emacs-lisp
+(use-package emacs
+  :config
+  (defun my/ui-bar-padding ()
+    "Return horizontal padding for a status bar."
+    (make-string my/ui-bar-padding-x ?\s))
+
+  (defun my/ui-bar-join (&rest parts)
+    "Join non-nil, nonempty PARTS using the shared separator."
+    (string-join
+     (seq-filter
+      (lambda (part)
+        (and (stringp part)
+             (not (string-empty-p part))))
+      parts)
+     (propertize my/ui-bar-separator 'face 'shadow)))
+
+  (defun my/ui-setup-bar-faces ()
+    "Match header and mode line styling and apply shared GUI padding."
+    (let ((active-bg
+           (face-background 'mode-line-active nil t))
+          (inactive-bg
+           (face-background 'mode-line-inactive nil t))
+          (active-fg
+           (face-foreground 'mode-line-active nil t))
+          (inactive-fg
+           (face-foreground 'mode-line-inactive nil t)))
+
+      ;; Match header and mode line backgrounds.
+      (set-face-attribute 'header-line-active nil
+                          :background active-bg
+                          :foreground active-fg)
+      (set-face-attribute 'header-line-inactive nil
+                          :background inactive-bg
+                          :foreground inactive-fg)
+
+      ;; Apply identical vertical padding.
+      (dolist (face '(header-line-active
+                      header-line-inactive
+                      mode-line-active
+                      mode-line-inactive))
+        (let ((bg (face-background face nil t)))
+          (set-face-attribute
+           face nil
+           :height 1.0
+           :box `(:line-width (,my/ui-bar-padding-y . -1)
+                              :color ,bg))))))
+
+  (add-hook 'enable-theme-functions
+            (lambda (&rest _)
+              (my/ui-setup-bar-faces)))
+  (my/ui-setup-bar-faces)
+
+  (setq mode-line-right-align-edge 'window))
+#+end_src
+
+*** Header Line
+#+begin_src emacs-lisp
+(use-package emacs
+  :init
+  (defun my/header-line-directory ()
+    "Return the directory relative to the current project."
+    (when-let* ((file (buffer-file-name))
+                (project (project-current nil))
+                (root (project-root project))
+                (directory (file-name-directory file))
+                (relative (file-relative-name directory root)))
+      (unless (string= relative "./")
+        (propertize
+         (truncate-string-to-width relative 30 nil nil "…")
+         'face 'shadow))))
+
+  (defun my/header-line-buffer ()
+    "Return the current file or buffer name."
+    (propertize
+     (if buffer-file-name
+         (file-name-nondirectory buffer-file-name)
+       (buffer-name))
+     'face 'bold))
+
+  (defun my/header-line-location ()
+    "Return the current function or Org heading path."
+    (when-let ((location
+                (cond
+                 ((derived-mode-p 'org-mode)
+                  (org-get-outline-path t t))
+                 ((bound-and-true-p which-func-mode)
+                  (gethash (selected-window) which-func-table)))))
+      (propertize
+       (truncate-string-to-width
+        (if (listp location)
+            (string-join location " › ")
+          (string-replace "." " › " location))
+        40 nil nil "…")
+       'face 'shadow)))
+
+  (defun my/header-line-path ()
+    "Return the project-relative path or buffer name."
+    (concat
+     (or (my/header-line-directory) "")
+     (my/header-line-buffer)))
+
+  (defun my/header-line-content ()
+    "Build the left-aligned header line."
+    (let ((path (my/header-line-path))
+          (location (my/header-line-location)))
+      (concat
+       path
+       (when location
+         (concat
+          (propertize my/ui-breadcrumb-separator 'face 'shadow)
+          location)))))
+  
+  (setq-default
+   header-line-format
+   '(""
+     (:eval (my/ui-bar-padding))
+     (:eval (my/header-line-content)))))
+#+end_src
+
+*** Mode Line
+Use the standard ~mode-line-modes~ construct for the major mode and minor
+mode indicators, including their built-in menus and help text. Remove its
+parentheses and style the major mode with ~mode-line-emphasis~ and minor
+modes with ~shadow~. Show a compact branch name on the right, using the
+~vc-mode~ value refreshed by Auto Revert.
+
+#+begin_src emacs-lisp
+(use-package emacs
+  :init
+  (setq mode-line-modes-delimiters '("" . ""))
+  (setq-default
+   mode-line-modes
+   (mapcar
+    (lambda (component)
+      (cond
+       ((and (eq (car-safe component) :propertize)
+             (equal (cadr component) '("" mode-name)))
+        (append (list :propertize (cadr component))
+                (plist-put (copy-sequence (cddr component))
+                           'face 'mode-line-emphasis)))
+       ((equal component '("" mode-line-minor-modes))
+        '(:propertize ("" mode-line-minor-modes) face shadow))
+       (t component)))
+    (default-value 'mode-line-modes)))
+
+  (defun my/mode-line-buffer-status ()
+    "Return the modification or read-only status of the buffer."
+    (cond
+     (buffer-read-only
+      (propertize "RO" 'face 'warning))
+     ((buffer-modified-p)
+      (propertize "●" 'face 'warning))
+     (t nil)))
+
+  (defun my/mode-line-project ()
+    "Return the current project name."
+    (when-let ((project (project-current nil)))
+      (propertize
+       (project-name project)
+       'face 'mode-line-emphasis)))
+
+  (defun my/mode-line-vc ()
+    "Return a compact version-control indicator."
+    (when vc-mode
+      (let* ((vc-branch
+              (string-trim
+               (substring-no-properties vc-mode)))
+             (branch
+              (replace-regexp-in-string
+               "\\`[[:alpha:]]+[:-]" "" vc-branch)))
+        (unless (string-empty-p branch)
+          (propertize
+           (truncate-string-to-width branch 24 nil nil "…")
+           'face 'shadow)))))
+
+  (defun my/mode-line-right ()
+    "Build project and version-control information."
+    (my/ui-bar-join
+     (my/mode-line-project)
+     (my/mode-line-vc)))
+
+  (setq-default
+   mode-line-format
+   '("%e"
+     (:eval (my/ui-bar-padding))
+     (:eval (when-let ((status (my/mode-line-buffer-status)))
+              (concat status " ")))
+     mode-line-modes
+     mode-line-format-right-align
+     (:eval (my/mode-line-right))
+     (:eval (my/ui-bar-padding)))))
+#+end_src
+
+** Line Numbers
+#+begin_src emacs-lisp
+(use-package display-line-numbers
+  :custom
+  (display-line-numbers-type 'relative)
+  (display-line-numbers-width-start t)
+  :hook
+  ((prog-mode text-mode conf-mode) . display-line-numbers-mode))
+#+end_src
+
+** hl-line
+#+begin_src emacs-lisp
+(use-package hl-line
+  :hook
+  (after-init . global-hl-line-mode))
+#+end_src
+
+* Window mangegment
+** Tab Bar
+#+begin_src emacs-lisp
+(use-package tab-bar
+  :custom
+  ;; Reduce only the gap below the tab bar, independently of frame padding.
+  (tab-bar-border 4)
+  (tab-bar-show 0)
+  (tab-bar-close-button-show nil)
+  (tab-bar-new-button-show nil)
+  (tab-bar-tab-hints t)
+  (tab-bar-new-tab-choice 'window)
+  (tab-bar-close-tab-select 'recent)
+  :hook
+  (after-init . tab-bar-mode))
+#+end_src
+
+** Windows
+#+begin_src emacs-lisp
+(use-package window
+  :bind
+  (("<M-tab>" . other-window)
+   ("<M-iso-lefttab>" . my/previous-window))
+  :config
+  (defun my/previous-window ()
+    "Select the previous window."
+    (interactive)
+    (other-window -1)))
+#+end_src
+
+* Keybindings
+Global keybindings that don't belong to a specific package.
+
+** Global Keymaps
+#+begin_src emacs-lisp
+(use-package emacs
+  :init
+  (defvar-keymap my/agent-map :doc "Agent Commands")
+  (defvar-keymap my/toggle-map :doc "Toggle Commands")
+  :config
+  (keymap-global-set "C-c a" my/agent-map)
+  (keymap-global-set "C-c t" my/toggle-map)
+  (keymap-set my/toggle-map "t" #'my/toggle-theme))
+#+end_src
+
+* Completion & Minibuffer
+The Vertico stack: ~vertico~, ~orderless~, ~marginalia~, ~consult~, ~embark~,
+~embark-consult~. In-buffer completion via ~corfu~.
+
+** General
+#+begin_src emacs-lisp
+(use-package emacs
+  :custom
+  (tab-always-indent 'complete)
+  (read-extended-command-predicate #'command-completion-default-include-p)
+  (completion-ignore-case t)
+  (read-file-name-completion-ignore-case t)
+  (read-buffer-completion-ignore-case t)
+  (completion-styles '(basic substring partial-completion flex))
+  (completion-category-defaults nil))
+#+end_src
+
+** Vertico
+#+begin_src emacs-lisp
+(use-package vertico
+  :custom
+  (vertico-cycle t)
+  :hook
+  (after-init . vertico-mode)
+  (after-init . vertico-buffer-mode)
+  (after-init . vertico-indexed-mode))
+#+end_src
+
+** Orderless
+#+begin_src emacs-lisp
+(use-package orderless
+  :custom
+  (completion-styles '(orderless basic)))
+#+end_src
+
+** Marginalia
+#+begin_src emacs-lisp
+(use-package marginalia
+  :bind
+  (:map minibuffer-local-map
+        ("M-A" . marginalia-cycle))
+  :hook
+  (after-init . marginalia-mode))
+#+end_src
+
+** Consult
+#+begin_src emacs-lisp
+(use-package consult
+  :bind
+  (("M-o" . my/consult-workspace)
+
+   ;; C-x bindings
+   ("C-x M-:" . consult-complex-command)
+   ("C-x b" . consult-buffer)
+   ("C-x 4 b" . consult-buffer-other-window)
+   ("C-x 5 b" . consult-buffer-other-frame)
+   ("C-x t b" . consult-buffer-other-tab)
+   ("C-x r b" . consult-bookmark)
+
+   ;; Project commands
+   ("C-x p b" . consult-project-buffer)
+
+   ;; Registers
+   ("M-#" . consult-register-load)
+   ("M-'" . consult-register-store)
+   ("C-M-#" . consult-register)
+
+   ;; Other commands
+   ("M-y" . consult-yank-pop)
+
+   ;; Go to
+   ("M-g e" . consult-compile-error)
+   ("M-g r" . consult-grep-match)
+   ("M-g f" . consult-flymake)
+   ("M-g g" . consult-goto-line)
+   ("M-g M-g" . consult-goto-line)
+   ("M-g o" . consult-outline)
+   ("M-g m" . consult-mark)
+   ("M-g k" . consult-global-mark)
+   ("M-g i" . consult-imenu)
+   ("M-g I" . consult-imenu-multi)
+
+   ;; Search
+   ("M-s d" . consult-find)
+   ("M-s c" . consult-locate)
+   ("M-s g" . consult-git-grep)
+   ("M-s r" . consult-ripgrep)
+   ("M-s l" . consult-line)
+   ("M-s L" . consult-line-multi)
+   ("M-s k" . consult-keep-lines)
+   ("M-s u" . consult-focus-lines)
+
+   ;; Isearch
+   ("M-s e" . consult-isearch-history)
+
+   :map isearch-mode-map
+   ("M-e" . consult-isearch-history)
+   ("M-s e" . consult-isearch-history)
+   ("M-s l" . consult-line)
+   ("M-s L" . consult-line-multi)
+
+   ;; Minibuffer history
+   :map minibuffer-local-map
+   ("M-s" . consult-history)
+   ("M-r" . consult-history))
+
+  :init
+  (advice-add #'register-preview :override #'consult-register-window)
+
+  (setq register-preview-delay 0.5
+        xref-show-xrefs-function #'consult-xref
+        xref-show-definitions-function #'consult-xref)
+
+  :config
+  (consult-customize
+   consult-line
+   consult-line-multi
+   consult-ripgrep
+   consult-git-grep
+   consult-grep
+   :initial (thing-at-point 'region t))
+
+  (setq consult-narrow-key "<")
+  (keymap-set consult-narrow-map
+              (concat consult-narrow-key " ?")
+              #'consult-narrow-help)
+
+  ;; Workspace navigation
+  ;;
+  ;; M-o opens a project-aware picker combining:
+  ;; - Non-file buffers
+  ;; - File-backed buffers
+  ;; - Unopened project files (or recent files outside projects)
+  ;; - All buffers and known projects (hidden until narrowed)
+
+  (defun my/consult-workspace-buffer-pair (buffer root)
+    "Return a display candidate for BUFFER relative to ROOT."
+    (cons
+     (if-let* ((file (buffer-file-name buffer)))
+         (if root
+             (file-relative-name file root)
+           (abbreviate-file-name file))
+       (buffer-name buffer))
+     buffer))
+
+  (defun my/consult-workspace-buffers (root file-backed)
+    "Return buffers associated with ROOT.
+When FILE-BACKED is non-nil, include only file-backed buffers.
+Otherwise include only non-file buffers.
+With nil ROOT, include only buffers outside recognized projects."
+    (mapcar
+     (lambda (buffer)
+       (my/consult-workspace-buffer-pair buffer root))
+     (consult--buffer-query
+      :buffer-list #'buffer-list
+      :directory root
+      :predicate
+      (lambda (buffer)
+        (and
+         (eq (and (buffer-file-name buffer) t) file-backed)
+         (or root
+             (with-current-buffer buffer
+               (not (project-current nil)))))))))
+
+  (defun my/consult-workspace-files (root)
+    "Return unopened project files under ROOT, recently visited first."
+    (when-let* ((project (project-current nil root)))
+      (let ((opened (make-hash-table :test #'equal))
+            (recent (make-hash-table :test #'equal))
+            (files (project-files project))
+            (index 0))
+
+        ;; Exclude files that already have buffers.
+        (dolist (buffer (buffer-list))
+          (when-let* ((file (buffer-file-name buffer)))
+            (puthash (expand-file-name file) t opened)))
+
+        ;; Record recentf ordering.
+        (dolist (file (bound-and-true-p recentf-list))
+          (puthash (expand-file-name file) index recent)
+          (setq index (1+ index)))
+
+        ;; Sort by recentf position, then alphabetically.
+        (setq files
+              (cl-remove-if
+               (lambda (file)
+                 (gethash (expand-file-name file root) opened))
+               files))
+
+        (setq files
+              (sort files
+                    (lambda (a b)
+                      (let ((ra (gethash (expand-file-name a root) recent))
+                            (rb (gethash (expand-file-name b root) recent)))
+                        (cond
+                         ((and ra rb) (< ra rb))
+                         (ra t)
+                         (rb nil)
+                         (t (string< a b)))))))
+
+        ;; Display relative paths while retaining absolute file identities.
+        (mapcar
+         (lambda (file)
+           (let ((absolute (expand-file-name file root)))
+             (cons (file-relative-name absolute root) absolute)))
+         files))))
+
+  (defun my/consult-workspace-recent-files ()
+    "Return recent files that do not already have open buffers."
+    (let ((opened (make-hash-table :test #'equal)))
+      (dolist (buffer (buffer-list))
+        (when-let* ((file (buffer-file-name buffer)))
+          (puthash (expand-file-name file) t opened)))
+
+      (cl-loop
+       for file in (bound-and-true-p recentf-list)
+       for absolute = (expand-file-name file)
+       unless (gethash absolute opened)
+       collect (cons (abbreviate-file-name absolute) absolute))))
+
+  (defun my/consult-workspace (&optional root)
+    "Switch to a buffer, file, or project in the current workspace.
+
+When ROOT is nil, use the current project if one exists.
+Outside projects, show projectless buffers and recent files.
+
+Narrow with:
+  < o  Other buffers
+  < b  File buffers
+  < f  Project files or recent files
+  < a  All buffers
+  < p  Known projects"
+    (interactive)
+    (require 'project)
+
+    (let* ((root (or root (consult--project-root)))
+           (root (and root (file-name-as-directory
+                            (expand-file-name root))))
+           (buffer-source
+            (lambda (name key file-backed)
+              `(:name ,name
+                      :narrow ,key
+                      :category buffer
+                      :face consult-buffer
+                      :history buffer-name-history
+                      :state ,#'consult--buffer-state
+                      :action ,#'consult--buffer-action
+                      :items ,(lambda ()
+                                (my/consult-workspace-buffers
+                                 root file-backed)))))
+
+           (other-buffers
+            (funcall buffer-source "Other Buffers" ?o nil))
+
+           (file-buffers
+            (funcall buffer-source "File Buffers" ?b t))
+
+           (files
+            `(:name ,(if root "Project Files" "Recent Files")
+                    :narrow ?f
+                    :category file
+                    :face consult-file
+                    :history file-name-history
+                    :state ,#'consult--file-state
+                    :action ,#'find-file
+                    :items ,(lambda ()
+                              (if root
+                                  (my/consult-workspace-files root)
+                                (my/consult-workspace-recent-files)))))
+
+           (all-buffers
+            `(:name "All Buffers"
+                    :narrow ?a
+                    :hidden t
+                    :category buffer
+                    :face consult-buffer
+                    :history buffer-name-history
+                    :state ,#'consult--buffer-state
+                    :action ,#'consult--buffer-action
+                    :items ,(lambda ()
+                              (mapcar #'consult--buffer-pair
+                                      (consult--buffer-query
+                                       :buffer-list #'buffer-list)))))
+
+           (projects
+            `(:name "Projects"
+                    :narrow ?p
+                    :hidden t
+                    :category file
+                    :face consult-file
+                    :items ,#'consult--project-known-roots))
+
+           (selected
+            (consult--multi
+             (list other-buffers
+                   file-buffers
+                   files
+                   all-buffers
+                   projects)
+             :require-match t
+             :prompt "Workspace: "
+             :history 'consult--buffer-history
+             :sort nil)))
+
+      ;; Selecting a project opens its workspace picker.
+      (when (and (car selected)
+                 (equal (plist-get (cdr selected) :name) "Projects"))
+        (my/consult-workspace (car selected))))))
+#+end_src
+
+** Embark
+#+begin_src emacs-lisp
+(use-package embark
+  :custom
+  (prefix-help-command #'embark-prefix-help-command)
+  (embark-indicators '(embark-minimal-indicator
+                       embark-highlight-indicator
+                       embark-isearch-highlight-indicator))
+  :bind
+  (("C-." . embark-act)))
+#+End_src
+
+** Embark Consult
+#+begin_src emacs-lisp
+(use-package embark-consult)
+#+end_src
+
+** Corfu
+#+begin_src emacs-lisp
+(use-package corfu
+  :custom
+  (corfu-cycle t)
+  (corfu-preselect 'prompt)
+  (corfu-auto t)
+  (corfu-auto-delay 0.5)
+  (corfu-auto-trigger ".")
+  :bind (:map corfu-map
+	            ("<tab>" . corfu-next)
+	            ("<backtab>" . corfu-previous)
+	            ("<escape>" . corfu-quit)
+	            ;; ("<return>" . corfu-complete)
+              ("S-SPC" . corfu-insert-separator))
+  :hook
+  (after-init . global-corfu-mode))
+#+end_src
+* Editing
+General editing utilities and undo. ~vundo~ goes here. Any small built-in
+tweaks for parens, whitespace, etc.
+
+** Visual Line Mode
+#+begin_src emacs-lisp
+(use-package emacs
+  :hook
+  (after-init . global-visual-line-mode))
+#+end_src
+** Farsi Input Method
+#+begin_src emacs-lisp
+(use-package quail
+  :demand t
+  :custom
+  (default-input-method "farsi-isiri-9147")
+  :config
+  (keymap-set local-function-key-map "S-SPC"
+    (lambda (_prompt)
+      (if (equal current-input-method "farsi-isiri-9147")
+          [#x200c]
+        " "))))
+#+end_src
+
+** Jinx Spell Check
+#+begin_src emacs-lisp
+(use-package jinx
+  :hook
+  ((text-mode
+    prog-mode
+    conf-mode
+    agent-shell-mode
+    agent-shell-viewport-edit-mode) . jinx-mode)
+  :bind (("M-$" . jinx-correct)
+         ("C-M-$" . jinx-languages)
+         :map my/toggle-map
+         ("s" . jinx-mode)))
+#+end_src
+
+* Files & Navigation
+~dired~, ~project.el~, ~xref~, and related navigation helpers.
+
+** Dired
+#+begin_src emacs-lisp
+#+end_src
+
+** Project
+#+begin_src emacs-lisp
+#+end_src
+
+** Xref
+#+begin_src emacs-lisp
+(use-package xref
+  :custom
+  (xref-search-program 'ripgrep))
+#+end_src
+
+** TRAMP
+#+begin_src emacs-lisp
+#+end_src
+
+* Version Control
+~magit~, plus any built-in ~vc~ tweaks.
+
+** Ediff
+#+begin_src emacs-lisp
+(use-package ediff
+  :ensure nil
+  :custom
+  (ediff-window-setup-function #'ediff-setup-windows-plain)
+  (ediff-split-window-function #'split-window-horizontally)
+  (ediff-keep-variants nil)
+  (ediff-ignore-similar-regions t))
+#+end_src
+
+** Magit
+#+begin_src emacs-lisp
+(use-package magit
+  :custom
+  (magit-diff-refine-hunk t)
+  (magit-diff-use-indicator-faces t))
+#+end_src
+
+** diff-hl
+#+begin_src emacs-lisp
+(use-package diff-hl
+  :custom
+  (diff-hl-disable-on-remote t)
+  :hook
+  (after-init . global-diff-hl-mode)
+  (after-init . diff-hl-flydiff-mode)
+  (dired-mode . diff-hl-dired-mode)
+  (magit-pre-refresh . diff-hl-magit-pre-refresh)
+  (magit-post-refresh . diff-hl-magit-post-refresh))
+#+end_src
+
+* Coding
+** Tree-sitter
+~treesit~ configuration: ~treesit-language-source-alist~, mapping major modes
+to their ts variants via ~major-mode-remap-alist~. Grammar installation is
+the user's job (or Nix's); this section only wires things up.
+
+#+begin_src emacs-lisp
+(use-package treesit
+  :custom
+  (treesit-font-lock-level 3)
+  (treesit-auto-install-grammar 'never)
+  (treesit-enabled-modes t))
+#+end_src
+
+** LSP
+#+begin_src emacs-lisp
+(use-package eglot
+  :custom
+  (eglot-autoshutdown t)
+  :hook
+  (eglot-managed-mode . (lambda ()
+                          (eglot-inlay-hints-mode -1))))
+#+end_src
+
+** Diagnostics
+#+begin_src emacs-lisp
+#+end_src
+
+** Which Function
+#+begin_src emacs-lisp
+(use-package which-func
+  :hook
+  (prog-mode . which-function-mode))
+#+end_src
+
+** Compilation
+
+#+begin_src emacs-lisp
+#+end_src
+
+* Languages
+Per-language setup. Each subsection covers the major mode and any
+mode-specific tweaks; LSP and diagnostics are handled generically in the
+next sections.
+
+** Python
+#+begin_src emacs-lisp
+(use-package python
+  :config
+  (require 'eglot)
+  (add-to-list 'eglot-server-programs
+               '((python-mode python-ts-mode) . ("rass" "--" "pyrefly" "lsp" "--" "ruff" "server"))))
+#+end_src
+
+** TypeScript
+#+begin_src emacs-lisp
+#+end_src
+
+** Go
+#+begin_src emacs-lisp
+#+end_src
+
+** Dockerfile
+#+begin_src emacs-lisp
+#+end_src
+
+** YAML
+#+begin_src emacs-lisp
+#+end_src
+
+** JSON
+#+begin_src emacs-lisp
+#+end_src
+
+** TOML
+#+begin_src emacs-lisp
+#+end_src
+
+** Nix
+#+begin_src emacs-lisp
+(use-package nix-ts-mode
+  :mode "\\.nix\\'")
+#+end_src
+
+** Protobuf
+#+begin_src emacs-lisp
+(use-package protobuf-mode
+  :config
+  (require 'eglot)
+  (add-to-list 'eglot-server-programs
+               '(protobuf-mode . ("buf" "lsp" "serve"))))
+#+end_src
+
+** Markdown
+#+begin_src emacs-lisp
+(use-package markdown-ts-mode
+  :mode (("\\.md\\'" . markdown-ts-mode)
+         ("\\.markdown\\'" . markdown-ts-mode))
+  :custom
+  (markdown-ts-fontify-code-blocks-natively t))
+#+end_src
+
+* Shells & Terminals
+~shell~ and ~eshell~ configuration.
+
+** Ghostel
+#+begin_src emacs-lisp
+(use-package ghostel
+  :bind
+  (("C-x m" . ghostel)
+   :map ghostel-semi-char-mode-map
+   ("C-k"  . (lambda ()
+               (interactive)
+               (kill-ring-save (point) (line-end-position))
+               (ghostel-send-key "k" "ctrl")))
+   ("M-p" . (lambda ()
+              (interactive)
+              (ghostel-send-key "p" "ctrl")))
+   ("M-n" . (lambda ()
+              (interactive)
+              (ghostel-send-key "n" "ctrl")))
+   :map project-prefix-map
+   ("m" . ghostel-project)
+   ("M" . ghostel-project-list-buffers))
+  :custom
+  (ghostel-module-directory (expand-file-name "ghostel/" user-emacs-directory))
+  :config
+  (setopt ghostel-keymap-exceptions
+          (cons "M-o" ghostel-keymap-exceptions))
+  (add-to-list 'project-switch-commands '(ghostel-project "Ghostel") t)
+  (add-to-list 'project-switch-commands '(ghostel-project-list-buffers "Ghostel buffers") t)
+  (add-to-list 'ghostel-eval-cmds '("magit-status-setup-buffer" magit-status-setup-buffer)))
+#+end_src
+
+** Shell
+#+begin_src emacs-lisp
+#+end_src
+
+** Eshell
+#+begin_src emacs-lisp
+#+end_src
+
+* Org Mode
+Personal ~org-mode~ configuration. Babel languages, agenda files, capture
+templates can go in subsections later.
+
+#+begin_src emacs-lisp
+(use-package org
+  :mode ("\\.org\\'" . org-mode)
+  :custom
+  (org-directory "~/Documents/org")
+  (org-default-notes-file (expand-file-name "inbox.org" org-directory))
+  (org-startup-indented t)
+  (org-hide-leading-stars t)
+  (org-startup-folded 'content)
+  (org-pretty-entities t)
+  (org-use-speed-commands t)
+  (org-edit-src-content-indentation 0)
+  (org-src-fontify-natively t)
+  (org-src-tab-acts-natively t)
+  :hook
+  (org-mode . org-indent-mode))
+#+end_src
+
+* AI
+** GPTel
+
+#+begin_src emacs-lisp
+(use-package gptel
+  :bind
+  (:map my/agent-map
+        ("c" . gptel)
+        ("s" . gptel-send)
+        ("m" . gptel-menu)
+        ("r" . gptel-rewrite)
+        ("+" . gptel-add)
+        ("f" . gptel-add-file))
+
+  :custom
+  (gptel-default-mode 'org-mode)
+  (gptel-model 'gpt-5.6-sol)
+
+  ;; We manage conversation boundaries ourselves.
+  (gptel-org-branching-context nil)
+
+  ;; Each message is a second-level heading.
+  (gptel-prompt-prefix-alist
+   '((markdown-mode . "")
+     (org-mode . "** User\n")
+     (text-mode . "")))
+
+  (gptel-response-prefix-alist
+   '((markdown-mode . "")
+     (org-mode . "** Assistant\n")
+     (text-mode . "")))
+
+  :hook
+  (gptel-mode . gptel-highlight-mode)
+  (gptel-post-stream . gptel-auto-scroll)
+
+  :config
+  (setq gptel-backend (gptel-make-openai-oauth "OpenAI-sub"))
+
+  (defun my/gptel-org-limit-context (orig-fun &rest args)
+    "Limit gptel context to the current top-level Org subtree.
+
+  Each first-level heading represents an independent conversation.
+  This affects only prompt construction, not the actual buffer.
+
+  Existing gptel Org properties remain supported."
+    (if (and gptel-mode
+             (derived-mode-p 'org-mode))
+        (save-excursion
+          (save-restriction
+            (widen)
+            (let ((end (point)))
+              (when (org-back-to-heading t)
+                ;; Walk up to the first-level heading.
+                (while (org-up-heading-safe))
+                ;; Limit the context to this conversation.
+                (narrow-to-region (point) end)))
+            (apply orig-fun args)))
+      (apply orig-fun args)))
+
+  (advice-add 'gptel-org--create-prompt-buffer
+              :around #'my/gptel-org-limit-context)
+
+  (defun my/gptel-transform-org-prompt ()
+    "Remove the conversation title and promote headings by two levels.
+
+  Only headings of level three or deeper are promoted.
+  The transformation operates on gptel's temporary prompt buffer."
+    (when (derived-mode-p 'org-mode)
+      (save-excursion
+        ;; Remove the top-level conversation heading.
+        (goto-char (point-min))
+        (when (looking-at "^\\* +")
+          (delete-region
+           (point)
+           (min (point-max) (1+ (line-end-position)))))
+
+        ;; Promote headings by two levels.
+        (let ((headings
+               (org-element-map
+                   (org-element-parse-buffer 'element)
+                   'headline
+                 (lambda (headline)
+                   (org-element-property :begin headline)))))
+          ;; Work backward to preserve earlier positions.
+          (dolist (pos (reverse headings))
+            (goto-char pos)
+            (when (looking-at "^\\*\\{3,\\} ")
+              (delete-char 2)))))))
+
+  (defun my/gptel-transform-org-response (beg end)
+    "Demote all Org headings between BEG and END by two levels.
+
+  Preserve inherited text properties so gptel can continue tracking
+  assistant responses correctly."
+    (when (and (derived-mode-p 'org-mode)
+               (< beg end))
+      (save-excursion
+        (save-restriction
+          (narrow-to-region beg end)
+          (let ((headings
+                 (org-element-map
+                     (org-element-parse-buffer 'element)
+                     'headline
+                   (lambda (headline)
+                     (org-element-property :begin headline)))))
+            ;; Work backward to preserve earlier positions.
+            (dolist (pos (reverse headings))
+              (goto-char pos)
+              (insert-and-inherit "**")))))))
+
+  (add-hook 'gptel-prompt-transform-functions
+            #'my/gptel-transform-org-prompt)
+  (add-hook 'gptel-post-response-functions
+            #'my/gptel-transform-org-response)
+
+  ;; Run after our response transformation.
+  (add-hook 'gptel-post-response-functions
+            #'gptel-end-of-response
+            t))
+#+end_src
+
+** Agent Shell
+
+#+begin_src emacs-lisp
+(use-package agent-shell
+  :bind
+  (:map my/agent-map
+        ("a" . agent-shell))
+  :custom
+  (agent-shell-context-sources '(region))
+  (agent-shell-preferred-agent-config '(preselect . claude-code))
+  (agent-shell-session-strategy 'prompt)
+  (agent-shell-session-restore-verbosity 'full)
+  (agent-shell-anthropic-default-model-id "claude-opus-5-5")
+  (agent-shell-anthropic-default-session-mode-id "auto"))
+#+end_src
+* Finalization
+#+begin_src emacs-lisp
+(when (file-exists-p custom-file)
+  (load custom-file))
+
+;;; init.el ends here
+#+end_src

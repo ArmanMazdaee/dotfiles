@@ -71,7 +71,8 @@ let
   '';
 
   configuredEmacs = pkgs.symlinkJoin {
-    name = "emacs-with-config";
+    pname = "emacs-with-config";
+    inherit (emacsPkgs.emacs) version;
     paths = [ emacs ];
     nativeBuildInputs = [ pkgs.makeWrapper ];
     postBuild = ''
@@ -81,5 +82,19 @@ let
   };
 in
 {
-  home.packages = [ configuredEmacs ];
+  programs.emacs = {
+    enable = true;
+    package = configuredEmacs;
+
+    # This package already includes the Emacs packages and startup wrapper.
+    overrides = _: prev: {
+      emacsWithPackages = _: prev.emacs;
+    };
+  };
+
+  services.emacs = {
+    enable = true;
+    socketActivation.enable = true;
+    client.enable = true;
+  };
 }

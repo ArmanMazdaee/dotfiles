@@ -3,6 +3,7 @@
 {
   imports = [
     ../../modules/home/emacs.nix
+    ../../modules/home/fonts.nix
     ../../modules/home/git.nix
     ../../modules/home/languages/data-formats.nix
     ../../modules/home/languages/dockerfile.nix
